@@ -1,0 +1,19 @@
+[project]
+name = "minilambda"
+version = "0.1.0"
+description = "Minimal agent demo for lambda-Tool"
+license = "LGPL-3.0-or-later"
+requires-python = ">=3.10"
+authors = [{name = "Sarthak Shah"}]
+dependencies = [
+    "anthropic>=0.40.0",
+    "lambda-tool>=0.1.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.backends"
+
+[project.urls]
+Homepage = "https://github.com/matchcase/minilambda"
+Repository = "https://github.com/matchcase/minilambda"

@@ -39,7 +39,7 @@ cd ..
 
 # 2. Install Python dependencies
 cd minilambda
-uv venv && uv pip install anthropic lambda-tool
+uv venv && uv pip install anthropic lambda-tool-python
 
 # 3. Set your API key
 export ANTHROPIC_API_KEY=sk-ant-...
@@ -82,7 +82,7 @@ You: "Charge all pending orders and send receipts"
 | `charge_card`  | Write  | `{order_id, amount}` | `{transaction_id, charged}`                            |
 | `send_receipt` | Write  | `{order_id, email}`  | `{delivered}`                                          |
 
-`charge_card` fails ~30% of the time (simulating card declines), forcing the LLM to handle errors properly.
+`charge_card` fails ~10% of the time (simulating card declines), forcing the LLM to handle errors properly.
 
 ## What the Type Checker Catches
 
@@ -112,36 +112,37 @@ Type error: Effect violation — allowed {} but got {Write}
 > Charge all pending orders and send receipts
 
 --- λ-Tool program ---
-tool get_orders: Unit -{Read}-> {orders: List {id: Int, customer: String, email: String, amount: Int, status: String}};
+tool get_orders: {status: String} -{Read}-> {orders: List {id: Int, customer: String, email: String, amount: Int, status: String}};
 tool charge_card: {order_id: Int, amount: Int} -{Write}-> {transaction_id: String, charged: Bool};
 tool send_receipt: {order_id: Int, email: String} -{Write}-> {delivered: Bool};
 
-match exec tool get_orders () {
-  Ok(data) =>
-    let pending = filter (fn o: {id: Int, customer: String, email: String, amount: Int, status: String} =>
-      o.status == "pending") data.orders in
-    traverse (fn o: {id: Int, customer: String, email: String, amount: Int, status: String} =>
+match exec tool get_orders {status = "pending"} {
+  Ok(result) =>
+    match traverse (fn o: {id: Int, customer: String, email: String, amount: Int, status: String} =>
       match exec tool charge_card {order_id = o.id, amount = o.amount} {
-        Ok(payment) =>
-          match exec tool send_receipt {order_id = o.id, email = o.email} {
-            Ok(receipt) => Ok({id = o.id, charged = true, notified = receipt.delivered}),
-            Err(e) => Ok({id = o.id, charged = true, notified = false})
-          },
-        Err(e) => Ok({id = o.id, charged = false, notified = false})
+        Ok(charge) =>
+          if charge.charged
+          then exec tool send_receipt {order_id = o.id, email = o.email}
+          else Err("Charge failed for order"),
+        Err(e) => Err(e)
       }
-    ) pending,
-  Err(e) => Err(e)
+    ) result.orders {
+      Ok(receipts) => receipts,
+      Err(e) => []: {delivered: Bool}
+    },
+  Err(e) => []: {delivered: Bool}
 }
 ---------------------------
 
-  [get_orders] fetched 4 orders
+  [get_orders] fetched 3 orders
   [charge_card] order #1: charged $49.99 -> tx_1_3847
   [send_receipt] emailed alice@example.com: order #1
-  [charge_card] order #2: charged $12.50 -> tx_2_9012
+  [charge_card] order #2: charged $12.50 -> tx_2_1903
   [send_receipt] emailed bob@example.com: order #2
-  Card declined for order #3
+  [charge_card] order #3: charged $87.00 -> tx_3_1036
+  [send_receipt] emailed carol@example.com: order #3
 
-Result: ["Ok", [{"id": 1, "charged": true, "notified": true}, ...]]
+Result: [{"delivered": true}, {"delivered": true}, {"delivered": true}]
 ```
 
 ## Related Projects
